@@ -5,6 +5,31 @@ from tray import WindowsTray, finish_shutdown
 
 
 class TrayTests(unittest.TestCase):
+    def test_arrow_states_and_history_actions(self):
+        clicks = []
+        core = SimpleNamespace(CanGoBack=False, CanGoForward=False,
+                               GoBack=lambda: clicks.append('back'),
+                               GoForward=lambda: clicks.append('forward'))
+        tray = WindowsTray(None, threading.Event(), None, 'unused.ico')
+        tray.form = SimpleNamespace(webview=SimpleNamespace(CoreWebView2=core))
+        tray.back_button, tray.forward_button = SimpleNamespace(), SimpleNamespace()
+        for back, forward in [(False, False), (True, False), (False, True), (True, True)]:
+            core.CanGoBack, core.CanGoForward = back, forward
+            tray._update_history(core)
+            self.assertEqual((tray.back_button.Enabled, tray.forward_button.Enabled),
+                             (back, forward))
+            tray._back()
+            tray._forward()
+        self.assertEqual(clicks, ['back', 'forward', 'back', 'forward'])
+
+    def test_shutdown_ignores_history_clicks(self):
+        tray = WindowsTray(None, threading.Event(), None, 'unused.ico')
+        tray.exiting.set()
+        with self.assertNoLogs('tray'):
+            tray._back()
+            tray._forward()
+            tray._update_history(None)
+
     def test_window_close_hides_without_stopping_music(self):
         calls = []
         stop = threading.Event()

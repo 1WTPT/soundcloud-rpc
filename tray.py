@@ -13,8 +13,9 @@ def finish_shutdown(stop, worker, destroy, timeout=1.5):
 
 
 class WindowsTray:
-    def __init__(self, window, stop, worker, icon_path, force_exit=os._exit):
+    def __init__(self, window, stop, worker, icon_path, force_exit=os._exit, *, adblock=None):
         self.window, self.stop, self.worker = window, stop, worker
+        self.adblock = adblock
         self.icon_path = str(icon_path)
         self.force_exit = force_exit
         self.exiting = threading.Event()
@@ -85,17 +86,22 @@ class WindowsTray:
         self.toolbar.ForeColor = Color.FromArgb(184, 184, 184)
         try:
             import ctypes
+            from System import IntPtr
             from System.Drawing.Text import PrivateFontCollection
             path = Path(self.icon_path).parent / 'fonts' / 'Nunito-Regular.ttf'
-            # ToolStrip uses GDI for text; register only within this process,
-            # and retain the GDI+ collection for the Font object's lifetime.
-            add_font = ctypes.windll.gdi32.AddFontResourceExW
-            add_font.argtypes = [ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_void_p]
-            add_font.restype = ctypes.c_int
-            if not add_font(str(path), 0x10, None):
+            # GDI may reject a path inside the unpacked EXE. Keep one private
+            # in-memory copy alive for the GDI+ collection and ToolStrip (GDI).
+            data = path.read_bytes()
+            self.font_buffer = ctypes.create_string_buffer(data)
+            add_font = ctypes.windll.gdi32.AddFontMemResourceEx
+            add_font.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p,
+                                 ctypes.POINTER(ctypes.c_uint)]
+            add_font.restype = ctypes.c_void_p
+            count = ctypes.c_uint()
+            if not add_font(self.font_buffer, len(data), None, ctypes.byref(count)):
                 raise OSError('Could not load bundled Nunito font')
             self.toolbar_fonts = PrivateFontCollection()
-            self.toolbar_fonts.AddFontFile(str(path))
+            self.toolbar_fonts.AddMemoryFont(IntPtr(ctypes.addressof(self.font_buffer)), len(data))
             self.toolbar.Font = Font(self.toolbar_fonts.Families[0], 10)
         except Exception:
             logging.getLogger(__name__).exception('Toolbar font unavailable')
@@ -106,7 +112,13 @@ class WindowsTray:
         self.toolbar_renderer.RenderToolStripBorder += self._paint_toolbar_border
         self.toolbar_renderer.RenderButtonBackground += self._paint_toolbar_button
         self.toolbar.Renderer = self.toolbar_renderer
-        for label, handler in [('Reload',self._reload),('Restart',self._restart)]:
+        self.back_button = self._arrow_button('Назад', '←', self._back)
+        self.forward_button = self._arrow_button('Вперёд', '→', self._forward)
+        self.forward_button.Margin = Padding(0, 0, 10, 0)
+        actions = [('Reload', self._reload), ('Restart', self._restart)]
+        if self.adblock is not None:
+            actions.append(('AdBlock', self._toggle_adblock))
+        for label, handler in actions:
             button = ToolStripButton(label)
             button.DisplayStyle = ToolStripItemDisplayStyle.Text
             button.ForeColor = self.toolbar.ForeColor
@@ -114,8 +126,104 @@ class WindowsTray:
             button.Margin = Padding(0, 0, 4, 0)
             button.Click += handler
             self.toolbar.Items.Add(button)
+            if label == 'AdBlock':
+                from System.Windows.Forms import ToolStripItemAlignment
+                button.Alignment = ToolStripItemAlignment.Right
+                self.adblock_button = button
+                self.adblock.on_change = self._update_adblock
+                self._update_adblock()
         self.form.Controls.Add(self.toolbar)
         self.toolbar.SendToBack()
+        view = getattr(self.form, 'webview', None)
+        if view is not None:
+            if view.CoreWebView2 is None:
+                view.CoreWebView2InitializationCompleted += self._history_ready
+            else:
+                self._bind_history(view.CoreWebView2)
+
+    def _arrow_button(self, label, arrow, handler):
+        from System.Windows.Forms import ToolStripButton, ToolStripItemDisplayStyle, Padding
+        button = ToolStripButton(arrow)
+        button.DisplayStyle = getattr(ToolStripItemDisplayStyle, 'None')
+        button.AutoSize = False
+        button.Width = 32
+        button.Margin = Padding(0, 0, 2, 0)
+        button.ToolTipText = label
+        button.AccessibleName = label
+        button.Enabled = False
+        button.Click += handler
+        button.Paint += self._paint_arrow
+        self.toolbar.Items.Add(button)
+        return button
+
+    def _paint_arrow(self, button, args):
+        from System.Drawing import Color, Pen
+        from System.Drawing.Drawing2D import LineCap, SmoothingMode
+        graphics = args.Graphics
+        old_mode = graphics.SmoothingMode
+        color = self.toolbar.ForeColor if button.Enabled else Color.FromArgb(86, 86, 86)
+        pen = Pen(color, 1.7)
+        try:
+            pen.StartCap = pen.EndCap = LineCap.Round
+            graphics.SmoothingMode = SmoothingMode.AntiAlias
+            x, y = button.Width // 2, button.Height // 2
+            direction = -1 if button.Text == '←' else 1
+            graphics.DrawLine(pen, x - 7, y, x + 7, y)
+            for offset in (-6, 6):
+                graphics.DrawLine(pen, x + direction * 7, y, x + direction, y + offset)
+        finally:
+            graphics.SmoothingMode = old_mode
+            pen.Dispose()
+
+    def _history_ready(self, view, args):
+        if args.IsSuccess:
+            self._bind_history(view.CoreWebView2)
+
+    def _bind_history(self, core):
+        # HistoryChanged also covers in-page pushState/popstate navigation.
+        core.HistoryChanged += self._update_history
+        self._update_history(core)
+
+    def _update_history(self, core, *_):
+        if not self.exiting.is_set():
+            self.back_button.Enabled = core.CanGoBack
+            self.forward_button.Enabled = core.CanGoForward
+
+    def _back(self, *_):
+        self._navigate(forward=False)
+
+    def _forward(self, *_):
+        self._navigate(forward=True)
+
+    def _navigate(self, *, forward):
+        if self.exiting.is_set():
+            return
+        try:
+            core = self.form.webview.CoreWebView2
+            if forward and core.CanGoForward:
+                core.GoForward()
+            elif not forward and core.CanGoBack:
+                core.GoBack()
+        except Exception:
+            logging.getLogger(__name__).warning('History navigation unavailable')
+
+    def _update_adblock(self):
+        from System.Drawing import Color
+        button = self.adblock_button
+        button.Enabled = self.adblock.available
+        active = self.adblock.available and self.adblock.enabled
+        button.ForeColor = Color.FromArgb(255, 119, 51) if active else self.toolbar.ForeColor
+        if self.adblock.available:
+            button.Text = 'AdBlock ON' if active else 'AdBlock OFF'
+            button.ToolTipText = ('Фильтр рекламы SoundCloud. Переключение действует '
+                                  'на новые запросы. Для обновления страницы нажми Reload.')
+        else:
+            button.Text = 'AdBlock —'
+            button.ToolTipText = 'Фильтр WebView2 пока недоступен'
+
+    def _toggle_adblock(self, *_):
+        if not self.exiting.is_set():
+            self.adblock.toggle()
 
     def _paint_toolbar_background(self, sender, args):
         from System.Drawing import SolidBrush
@@ -204,6 +312,8 @@ class WindowsTray:
     def _on_closed(self, *_):
         self.exiting.set()
         self.stop.set()
+        if self.adblock is not None:
+            self.adblock.on_change = None
         if hasattr(self, 'dispatcher') and not self.dispatcher.IsDisposed:
             from System import Action
             self.dispatcher.BeginInvoke(Action(self.context.ExitThread))

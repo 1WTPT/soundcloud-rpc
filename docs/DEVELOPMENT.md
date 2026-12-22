@@ -38,6 +38,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 | Файл | Назначение |
 | --- | --- |
 | `app.py` | Окно WebView2, профиль сайта и фоновое чтение плеера |
+| `adblock.py` | Фильтр рекламных запросов WebView2 и локальная настройка `adblock.txt` |
+| `tray.py` | Трей, панель управления и история браузера |
 | `reader.js` | Название, автор, обложка и состояние воспроизведения |
 | `presence.py` | Проверка данных и управление Discord RPC |
 | `app_config.json` | Публичный Application ID |
@@ -51,8 +53,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 git add .
 git commit -m "Prepare release"
 git push
-git tag v0.1.8
-git push origin v0.1.8
+git tag v0.1.9
+git push origin v0.1.9
 ```
 
 Тег `v*` запускает GitHub Actions. Workflow собирает EXE, вычисляет SHA-256 и создаёт черновик предварительного релиза. После проверки открой Releases и опубликуй его.

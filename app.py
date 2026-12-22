@@ -11,6 +11,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 
+from adblock import AdBlock
 from presence import PresenceController, track_from_snapshot
 from tray import WindowsTray
 from recovery import PageReader, wait_for_parent
@@ -78,6 +79,8 @@ def run() -> None:
         'SoundCloud RPC · запуск', 'https://soundcloud.com/discover',
         width=1180, height=800, min_size=(800, 600),
     )
+    adblock = AdBlock(DATA / 'adblock.txt')
+    window.events.before_show += adblock.install
     window.events.loaded += lambda: ready.set()
     window.events.closed += lambda: stop.set()
 
@@ -113,7 +116,8 @@ def run() -> None:
             controller.close()
 
     thread = threading.Thread(target=worker, name='discord-rpc', daemon=True)
-    tray = WindowsTray(window, stop, thread, ROOT / 'assets' / 'app.ico')
+    tray = WindowsTray(window, stop, thread, ROOT / 'assets' / 'app.ico',
+                       adblock=adblock)
     window.events.shown += tray.install
     try:
         # WebView2 profile stays in AppData, including SoundCloud login cookies.
