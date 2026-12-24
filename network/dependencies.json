@@ -1,0 +1,20 @@
+{
+  "downloads": {
+    "winws2.exe": ["https://raw.githubusercontent.com/bol-van/zapret-win-bundle/12ca9245f2bac518ad412268e1387698f12e89d5/zapret-winws/winws2.exe", "9F03A077DDF22CC5704176BD5C2BCBF54246F83BF3F04D001301F91E2408ED2D"],
+    "zapret-lib.lua": ["https://raw.githubusercontent.com/bol-van/zapret-win-bundle/12ca9245f2bac518ad412268e1387698f12e89d5/zapret-winws/lua/zapret-lib.lua", "E5A0E83CA363F8DF8FF8E7460FA1DC5E3B4A930932BE1048593A9465FFFBD944"],
+    "zapret-antidpi.lua": ["https://raw.githubusercontent.com/bol-van/zapret-win-bundle/12ca9245f2bac518ad412268e1387698f12e89d5/zapret-winws/lua/zapret-antidpi.lua", "89F7185D50F9313FD0678EE71EDFEE96B1D5A88925226067824EE0396F2D9BEE"],
+    "tls-google3.bin": ["https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/7c8937de28e0cf6534e565f2ee3820450018e7f0/bin/tls_clienthello_www_google_com_3.bin", "05E92AA4D8648B0A9ED29CBAB02CB9AC495CB84C07B321715207C13C80489CBC"],
+    "WinDivert-2.2.2-A.zip": ["https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip", "63CB41763BB4B20F600B6DE04E991A9C2BE73279E317D4D82F237B150C5F3F15"],
+    "cygwin-3.6.12-1-x86_64.tar.xz": ["https://cygwin.com/pub/cygwin/x86_64/release/cygwin/cygwin-3.6.12-1-x86_64.tar.xz", "B5115799F46D4B10864AAFF7A8A1B5E3E7B1BCE03727C774F94D678C8DD69275"]
+  },
+  "libraries": {
+    "WinDivert.dll": "C1E060EE19444A259B2162F8AF0F3FE8C4428A1C6F694DCE20DE194AC8D7D9A2",
+    "WinDivert64.sys": "8DA085332782708D8767BCACE5327A6EC7283C17CFB85E40B03CD2323A90DDC2",
+    "cygwin1.dll": "ED9D5379061E5DE79C3375CC62246C2142EA1C97D94F4D16BFBEA6FB1B7FC889"
+  },
+  "source": {
+    "WinDivert-v2.2.2-src.zip": ["https://codeload.github.com/basil00/WinDivert/zip/1789526ecfb9ff5397c94f9f54c1a3dc2fb60440", "25054821D47EC0EF2227C79F3D6688A3A11D6A128D8F103710D1022E92EA1054"],
+    "cygwin-3.6.12-1-src.tar.xz": ["https://cygwin.com/pub/cygwin/src/release/cygwin/cygwin-3.6.12-1-src.tar.xz", "A7568019F048F95A61243B0AB389357947851A33EC50D7F6E8D8542AAEE00150"],
+    "zapret2-src.zip": ["https://codeload.github.com/bol-van/zapret2/zip/7ed891086e276c9b749825d4d4b4d4e23180a593", "EE006D7B05F57DA83C6A2BA59A3DBB5F858C2BD0AF3D88AF01C732ABDCD6DECC"]
+  }
+}

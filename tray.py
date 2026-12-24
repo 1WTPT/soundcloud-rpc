@@ -13,9 +13,12 @@ def finish_shutdown(stop, worker, destroy, timeout=1.5):
 
 
 class WindowsTray:
-    def __init__(self, window, stop, worker, icon_path, force_exit=os._exit, *, adblock=None):
+    def __init__(self, window, stop, worker, icon_path, force_exit=os._exit, *,
+                 adblock=None, network=None, request=None):
         self.window, self.stop, self.worker = window, stop, worker
         self.adblock = adblock
+        self.network, self.request = network, request
+        self.requested_action = None
         self.icon_path = str(icon_path)
         self.force_exit = force_exit
         self.exiting = threading.Event()
@@ -47,8 +50,10 @@ class WindowsTray:
         try:
             self.image = Icon(self.icon_path)
             self.menu = ContextMenuStrip()
-            for label, handler in [('Open',self._open),('Reload',self._reload),
-                                   ('Restart',self._restart),('Close',self._close)]:
+            actions = [('Open', self._open), ('Reload', self._reload), ('Restart', self._restart)]
+            if self.request:
+                actions.append(('Сеть', self._network))
+            for label, handler in actions + [('Close', self._close)]:
                 item = self.menu.Items.Add(label)
                 item.Click += handler
                 setattr(self, label.lower() + '_item', item)
@@ -116,6 +121,8 @@ class WindowsTray:
         self.forward_button = self._arrow_button('Вперёд', '→', self._forward)
         self.forward_button.Margin = Padding(0, 0, 10, 0)
         actions = [('Reload', self._reload), ('Restart', self._restart)]
+        if self.request:
+            actions.append(('Сеть', self._network))
         if self.adblock is not None:
             actions.append(('AdBlock', self._toggle_adblock))
         for label, handler in actions:
@@ -126,6 +133,12 @@ class WindowsTray:
             button.Margin = Padding(0, 0, 4, 0)
             button.Click += handler
             self.toolbar.Items.Add(button)
+            if label == 'Сеть':
+                self.network_button = button
+                button.Text = 'Сеть · ' + self.network
+                button.ToolTipText = 'Сменить режим сети. Плеер перезапустится, воспроизведение остановится.'
+                if self.network == 'Без VPN':
+                    button.ForeColor = Color.FromArgb(255, 125, 65)
             if label == 'AdBlock':
                 from System.Windows.Forms import ToolStripItemAlignment
                 button.Alignment = ToolStripItemAlignment.Right
@@ -286,6 +299,12 @@ class WindowsTray:
     def _restart(self, *_):
         if not self.exiting.is_set():
             self.restart_requested = True
+            self.requested_action = 'restart'
+            self._close()
+
+    def _network(self, *_):
+        if self.request and not self.exiting.is_set():
+            self.requested_action = 'network'
             self._close()
 
     def _close(self, *_):
@@ -296,9 +315,14 @@ class WindowsTray:
         threading.Thread(target=self._finish, name='app-shutdown', daemon=True).start()
 
     def _finish(self):
-        if self.restart_requested:
+        if self.requested_action and self.request:
+            try:
+                self.request(self.requested_action)
+            except OSError:
+                logging.getLogger(__name__).exception('Launcher request failed')
+        elif self.restart_requested:
             from recovery import launch_restart
-            launch_restart() # New instance waits for this process to end.
+            launch_restart()
         # Only this app's PID is terminated if clean shutdown cannot finish.
         watchdog = threading.Timer(3, lambda: self.force_exit(0))
         watchdog.daemon = True

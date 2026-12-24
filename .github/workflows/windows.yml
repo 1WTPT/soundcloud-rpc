@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,25 +26,33 @@ jobs:
         with:
           node-version: '24'
       - run: python -m pip install -r requirements-build.txt
-      - run: python -m unittest discover -s tests -v
-      - run: node --test tests/reader.test.cjs
       - name: Check publisher configuration for tagged release
         if: startsWith(github.ref, 'refs/tags/')
         run: >-
           python -c "import json; s=json.load(open('app_config.json'))['client_id']; assert isinstance(s,str) and s.isascii() and s.isdigit() and 17<=len(s)<=22, 'Set a public Discord Application ID in app_config.json before releasing'"
-      - name: Build executable
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SoundCloudRPC --icon assets/app.ico --add-data "assets/app.ico;assets" --add-data "assets/fonts;assets/fonts" --add-data "reader.js;." --add-data "app_config.json;." --add-data "THIRD_PARTY_NOTICES.txt;." app.py
-      - name: Compute SHA-256
+      - name: Test and build one-file release
+        shell: pwsh
+        run: ./build.ps1 -Python (Get-Command python).Source
+      - name: Smoke test bundled UI, restart and exit
         shell: pwsh
         run: |
-          $hash = (Get-FileHash dist/SoundCloudRPC.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  SoundCloudRPC.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+          if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            Write-Output 'Desktop player requires a standard user. Skipping browser test on elevated CI account.'
+            exit 0
+          }
+          $test = Start-Process -FilePath (Resolve-Path dist/SoundCloudRPC.exe) -ArgumentList '--ui-check' -WindowStyle Hidden -PassThru
+          if (!$test.WaitForExit(100000) -or $test.ExitCode -ne 0) {
+            Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'SoundCloudRPC/network-check.log') -ErrorAction SilentlyContinue
+            throw 'UI self-test failed'
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: SoundCloudRPC-Windows-x64
           path: |
             dist/SoundCloudRPC.exe
             dist/SHA256SUMS.txt
+            dist/Network-Sources.zip
           if-no-files-found: error
 
   release:
@@ -65,7 +74,7 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           if [ -f "docs/RELEASE-$RELEASE_TAG.md" ]; then
-            gh release create "$RELEASE_TAG" dist/SoundCloudRPC.exe dist/SHA256SUMS.txt --draft --prerelease --verify-tag --title "SoundCloud RPC $RELEASE_TAG · Windows" --notes-file "docs/RELEASE-$RELEASE_TAG.md"
+            gh release create "$RELEASE_TAG" dist/SoundCloudRPC.exe dist/SHA256SUMS.txt dist/Network-Sources.zip --draft --verify-tag --title "SoundCloud RPC $RELEASE_TAG · Windows" --notes-file "docs/RELEASE-$RELEASE_TAG.md"
           else
-            gh release create "$RELEASE_TAG" dist/SoundCloudRPC.exe dist/SHA256SUMS.txt --draft --prerelease --verify-tag --title "SoundCloud RPC $RELEASE_TAG · Windows" --generate-notes
+            gh release create "$RELEASE_TAG" dist/SoundCloudRPC.exe dist/SHA256SUMS.txt dist/Network-Sources.zip --draft --verify-tag --title "SoundCloud RPC $RELEASE_TAG · Windows" --generate-notes
           fi
