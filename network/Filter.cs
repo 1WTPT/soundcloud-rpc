@@ -112,8 +112,7 @@ namespace SoundCloudDirect
         }
 
 #if CHECK_BUNDLE
-        // Test binary only. On an already elevated Windows runner, verify extraction
-        // and native argument parsing. --dry-run exits before WinDivert initialization.
+        // Test binary only. The default --dry-run exits before driver initialization.
         internal static void CheckNativeArguments()
         {
             if (!IsAdmin) return;
@@ -121,24 +120,41 @@ namespace SoundCloudDirect
             using (var payload = new Bundle.Session(true))
             {
                 folder = payload.Folder;
-                var start = StartInfo(folder, "--dry-run " + Arguments("SoundCloudRPC.exe"));
-                start.RedirectStandardError = true;
-                start.RedirectStandardOutput = true;
-                using (var child = Process.Start(start))
+                var rules = Arguments("SoundCloudRPC.exe");
+                NativeCheck(folder, "--dry-run " + rules, false);
+                // Explicit manual integration test on an ephemeral Windows VM only.
+                // --intercept=0 uses the WinDivert filter 'false', retains the sandbox,
+                // initializes Lua and exits. It cannot capture packets.
+                if (Environment.GetEnvironmentVariable("SC_TEST_DRIVER") == "1")
                 {
-                    var stdout = child.StandardOutput.ReadToEndAsync();
-                    var stderr = child.StandardError.ReadToEndAsync();
-                    if (!child.WaitForExit(15000))
-                    {
-                        child.Kill();
-                        throw new TimeoutException("Native argument check timed out");
-                    }
-                    Console.Error.WriteLine(stdout.Result);
-                    Console.Error.WriteLine(stderr.Result);
-                    if (child.ExitCode != 0) throw new InvalidOperationException("Invalid filter profile");
+                    NativeCheck(folder, "--intercept=0 " + rules +
+                        " \"--lua-init=assert(type(multisplit)=='function' and #tls_google3==600);print('SC_LUA_OK')\"", true);
                 }
             }
             if (Directory.Exists(folder)) throw new IOException("Temporary directory left after dry run");
+        }
+
+        static void NativeCheck(string folder, string arguments, bool requireLua)
+        {
+            var start = StartInfo(folder, arguments);
+            start.RedirectStandardError = true;
+            start.RedirectStandardOutput = true;
+            using (var job = new FilterJob())
+            using (var child = Process.Start(start))
+            {
+                if (requireLua) job.Add(child);
+                var stdout = child.StandardOutput.ReadToEndAsync();
+                var stderr = child.StandardError.ReadToEndAsync();
+                if (!child.WaitForExit(15000))
+                {
+                    child.Kill();
+                    throw new TimeoutException("Native argument check timed out");
+                }
+                Console.Error.WriteLine(stdout.Result);
+                Console.Error.WriteLine(stderr.Result);
+                if (child.ExitCode != 0 || (requireLua && !(stdout.Result + stderr.Result).Contains("SC_LUA_OK")))
+                    throw new InvalidOperationException("Filter check failed with code " + child.ExitCode);
+            }
         }
 #endif
 

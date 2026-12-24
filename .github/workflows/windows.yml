@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      check_driver:
+        description: Validate driver and Lua with packet interception disabled (ephemeral VM)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,6 +37,8 @@ jobs:
           python -c "import json; s=json.load(open('app_config.json'))['client_id']; assert isinstance(s,str) and s.isascii() and s.isdigit() and 17<=len(s)<=22, 'Set a public Discord Application ID in app_config.json before releasing'"
       - name: Test and build one-file release
         shell: pwsh
+        env:
+          SC_TEST_DRIVER: ${{ github.event_name == 'workflow_dispatch' && inputs.check_driver && '1' || '0' }}
         run: ./build.ps1 -Python (Get-Command python).Source
       - name: Smoke test bundled UI, restart and exit
         shell: pwsh

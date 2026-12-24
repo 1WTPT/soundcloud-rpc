@@ -32,6 +32,8 @@ py -3.12 -m venv .venv
 
 ## Как проверить
 
+При ручном запуске workflow на временной Windows-машине параметр `check_driver` дополнительно загружает WinDivert и Lua с отключённым перехватом, проверяет функцию профиля и длину ресурса, затем завершает процесс. На обычных push и при выпуске этот параметр выключен. Для теста используются только встроенные файлы из манифеста.
+
 ```powershell
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
 node --test tests/reader.test.cjs
