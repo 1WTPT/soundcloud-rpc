@@ -115,8 +115,20 @@ namespace SoundCloudDirect
                 {
                     var player = Configure(folder, proxy, diagnostic);
                     if (diagnostic == "--ui-check" && cycle != 0) player.Arguments = "--ui-close";
+                    using (var checkJob = diagnostic.Length > 0 ? new FilterJob() : null)
                     using (var child = Process.Start(player))
                     {
+                        // A timed-out diagnostic must not leave its own hidden
+                        // PyInstaller and WebView2 processes running.
+                        if (checkJob != null)
+                        {
+                            try { checkJob.Add(child); }
+                            catch
+                            {
+                                if (!child.HasExited) child.Kill();
+                                throw;
+                            }
+                        }
                         var started = Stopwatch.StartNew();
                         while (!child.WaitForExit(750))
                         {

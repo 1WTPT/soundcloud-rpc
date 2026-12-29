@@ -116,22 +116,30 @@ namespace SoundCloudDirect
         internal static void CheckNativeArguments()
         {
             if (!IsAdmin) return;
-            string folder;
-            using (var payload = new Bundle.Session(true))
+            bool checkDriver = Environment.GetEnvironmentVariable("SC_TEST_DRIVER") == "1";
+            var payload = new Bundle.Session(true);
+            string folder = payload.Folder;
+            using (payload)
             {
-                folder = payload.Folder;
                 var rules = Arguments("SoundCloudRPC.exe");
                 NativeCheck(folder, "--dry-run " + rules, false);
                 // Explicit manual integration test on an ephemeral Windows VM only.
                 // --intercept=0 uses the WinDivert filter 'false', retains the sandbox,
                 // initializes Lua and exits. It cannot capture packets.
-                if (Environment.GetEnvironmentVariable("SC_TEST_DRIVER") == "1")
+                if (checkDriver)
                 {
                     NativeCheck(folder, "--intercept=0 " + rules +
                         " \"--lua-init=assert(type(multisplit)=='function' and #tls_google3==600);print('SC_LUA_OK')\"", true);
                 }
             }
-            if (Directory.Exists(folder)) throw new IOException("Temporary directory left after dry run");
+            if (!Directory.Exists(folder)) return;
+            var remaining = Directory.GetFileSystemEntries(folder);
+            if (!checkDriver || !payload.DriverCleanupScheduled || remaining.Length != 1 ||
+                Path.GetFileName(remaining[0]) != "WinDivert64.sys")
+                throw new IOException("Unexpected files after native check: " +
+                    String.Join(", ", Array.ConvertAll(remaining, p => Path.GetFileName(p))));
+            using (var data = File.OpenRead(remaining[0])) Bundle.Check("WinDivert64.sys", data);
+            Console.Error.WriteLine("Only the verified driver is still loaded. Its removal is scheduled at reboot.");
         }
 
         static void NativeCheck(string folder, string arguments, bool requireLua)

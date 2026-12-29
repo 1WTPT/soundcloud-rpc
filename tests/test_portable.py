@@ -8,10 +8,18 @@ import unittest
 
 import app
 from scripts import package
+from stream_check import seek_confirmed
 from tray import WindowsTray
 
 
 class PortableTests(unittest.TestCase):
+    def test_stream_diagnostic_requires_a_real_seek(self):
+        self.assertTrue(seek_confirmed(63500, 85270, 1.5))
+        self.assertFalse(seek_confirmed(63500, 85000, 21.5))
+        self.assertFalse(seek_confirmed(63500, 64000, .5))
+        self.assertFalse(seek_confirmed(63500, 115000, 2))
+        self.assertFalse(seek_confirmed(82000, 85000, 3))
+
     def test_network_action_does_not_launch_a_child_by_itself(self):
         stop = threading.Event()
         actions = []

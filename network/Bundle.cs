@@ -82,6 +82,8 @@ namespace SoundCloudDirect
         }
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern bool CreateDirectory(string path, ref SecurityAttributes security);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool MoveFileEx(string current, string destination, uint flags);
 
         // Use a new directory, inaccessible to normal processes, for every elevated run.
         // CreateDirectory creates its ACL atomically and refuses an existing path.
@@ -114,6 +116,7 @@ namespace SoundCloudDirect
         internal sealed class Session : IDisposable
         {
             internal readonly string Folder;
+            internal bool DriverCleanupScheduled { get; private set; }
             readonly List<string> created = new List<string>();
             readonly List<FileStream> locks = new List<FileStream>();
             internal Session(bool elevated)
@@ -139,23 +142,49 @@ namespace SoundCloudDirect
                 catch { Dispose(); throw; }
             }
 
+            // Windows can hold a loaded driver open after winws2 exits. Never stop
+            // a system-wide service to reclaim our copy. Only queue our original
+            // driver and its empty parent, in that order, on the next reboot.
+            bool ScheduleDriverCleanup()
+            {
+                const uint DelayUntilReboot = 4;
+                const string name = "WinDivert64.sys";
+                string file = Path.Combine(Folder, name);
+                if (!created.Contains(file) || !Filter.IsAdmin ||
+                    (File.GetAttributes(Folder) & FileAttributes.ReparsePoint) != 0 ||
+                    !Directory.GetFileSystemEntries(Folder).SequenceEqual(new[] { file }) ||
+                    (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) return false;
+                using (var stream = File.OpenRead(file)) Check(name, stream);
+                return MoveFileEx(file, null, DelayUntilReboot) && MoveFileEx(Folder, null, DelayUntilReboot);
+            }
+
             public void Dispose()
             {
                 foreach (var file in locks) file.Dispose();
                 locks.Clear();
                 for (int attempt = 0; attempt < 6; ++attempt)
                 {
+                    // A single locked file must not leave the rest of the bundle behind.
+                    foreach (string file in created)
+                    {
+                        try { File.Delete(file); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
                     try
                     {
-                        foreach (string file in created) File.Delete(file);
                         Directory.Delete(Folder, false);
                         return;
                     }
                     catch (DirectoryNotFoundException) { return; }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
-                    Thread.Sleep(150);
+                    if (attempt < 5) Thread.Sleep(150);
                 }
+                try { DriverCleanupScheduled = ScheduleDriverCleanup(); }
+                catch (IOException) { }
+                catch (InvalidDataException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }
     }

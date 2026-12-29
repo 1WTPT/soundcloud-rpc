@@ -49,16 +49,26 @@ class Tests(unittest.TestCase):
         self.assertEqual(track.fields()['details'], 'A ')
         self.assertIn('buttons', track.fields())
 
-    def test_listening_payload_has_only_song_and_artist_text(self):
+    def test_listening_payload_has_visible_header_and_preserves_profile(self):
         from pypresence.payloads import Payload
-        fields = Track('Song title', 'Artist name',
-                       artwork='https://i1.sndcdn.com/art.jpg').fields()
-        activity = Payload.set_activity(activity_type=2, **fields).data['args']['activity']
-        self.assertEqual(activity['details'], 'Song title')
-        self.assertEqual(activity['state'], 'Artist name')
+        from pypresence.types import ActivityType
+        rpc = FakeRPC()
+        controller = PresenceController(lambda: rpc, activity_type=ActivityType.LISTENING)
+        controller.tick(Track('Порш', 'OG Buda', artwork='https://i1.sndcdn.com/art.jpg',
+                              url='https://soundcloud.com/artist/track',
+                              position=174, duration=176, sampled_at=1174))
+        activity = Payload.set_activity(**rpc.calls[-1]).data['args']['activity']
+        self.assertEqual(activity['type'], 2)
+        self.assertEqual(activity['name'], 'SoundCloud')
+        self.assertEqual(activity['details'], 'Порш')
+        self.assertEqual(activity['state'], 'OG Buda')
+        self.assertEqual(activity['timestamps'], {'start': 1000, 'end': 1176})
         self.assertEqual(activity['assets']['large_image'], 'https://i1.sndcdn.com/art.jpg')
         self.assertNotIn('large_text', activity['assets'])
-        self.assertEqual(str(activity).count('Song title'), 1)
+        self.assertEqual(activity['buttons'], [{'label': 'Open on SoundCloud',
+                                                'url': 'https://soundcloud.com/artist/track'}])
+        for value in ('Порш', 'OG Buda'):
+            self.assertEqual(str(activity).count(value), 1)
 
     def test_track_change_pause_resume_and_close(self):
         rpc = FakeRPC()
@@ -158,13 +168,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(rpc.calls[-1]['start'],998)
         self.assertEqual(rpc.calls[-1]['end'],1124)
 
-    def test_listening_status_has_no_visible_suffix_but_card_keeps_song_and_artist(self):
+    def test_hover_header_independent_of_artist_and_track_name(self):
         fields = Track('Винра (feat. 163ONMYNECK)', 'OG Buda').fields()
-        self.assertEqual(fields['name'].replace('\u200b', ''), '')
-        self.assertEqual(len(fields['name']), 2)
+        self.assertEqual(fields['name'], 'SoundCloud')
         self.assertEqual(fields['details'], 'Винра (feat. 163ONMYNECK)')
         self.assertEqual(fields['state'], 'OG Buda')
         self.assertNotIn('SoundCloudRPC', str(fields))
+
+    def test_missing_artist_does_not_repeat_hover_header(self):
+        from pypresence.payloads import Payload
+        fields = Track('X', '').fields()
+        activity = Payload.set_activity(activity_type=2, **fields).data['args']['activity']
+        self.assertEqual(activity['name'], 'SoundCloud')
+        self.assertEqual(activity['details'], 'X ')
+        self.assertNotIn('state', activity)
 
 
 if __name__ == '__main__':

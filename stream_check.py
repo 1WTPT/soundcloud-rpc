@@ -32,6 +32,12 @@ def install_mute(window):
         view.CoreWebView2.IsMuted = True
 
 
+def seek_confirmed(before, current, elapsed):
+    """Reject natural playback past 85 s when the widget ignored the seek."""
+    return (0 <= elapsed <= 10 and 84000 <= current <= 96000
+            and current - before >= 15000)
+
+
 def probe(window, ready, tray, receiver, verdict, note):
     try:
         from System import Action
@@ -56,6 +62,7 @@ def probe(window, ready, tray, receiver, verdict, note):
         start = changed = time.monotonic()
         last = 0
         last_mark = 0
+        requested = None
         sought = False
         while time.monotonic() - start < 120:
             time.sleep(.75)
@@ -70,13 +77,22 @@ def probe(window, ready, tray, receiver, verdict, note):
             if pos // 15000 > last_mark:
                 last_mark = pos // 15000
                 note('Позиция тестовой записи ' + str(pos // 1000) + ' с.')
-            if pos >= 63000 and not sought:
+            if pos >= 63000 and requested is None:
                 js('window.jump()')
-                sought = True
+                requested = (pos, now)
                 note('Перемотка к 85 с.')
+            elif requested is not None and not sought:
+                before, at = requested
+                if seek_confirmed(before, pos, now - at):
+                    sought = True
+                    note('Перемотка подтверждена на ' + str(pos // 1000) + ' с.')
+                elif now - at > 10:
+                    note('Перемотка не подтверждена.')
+                    return
             if sought and pos >= 115000:
                 good = receiver is not None and receiver.attached and receiver.stats['media'] >= 4
                 verdict.append(good)
+                note('Конечная позиция ' + str(pos // 1000) + ' с.')
                 note('Поток и перемотка проверены.' if good else 'Тест не подтвердил загрузку фрагментов.')
                 return
         raise TimeoutError()

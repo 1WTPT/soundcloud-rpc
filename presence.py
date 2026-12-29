@@ -49,12 +49,11 @@ class Track:
         return self.sampled_at - self.position
 
     def fields(self) -> dict:
-        # Listening cards use details for the prominent song line and state for
-        # the artist. Two zero-width spaces suppress the visible status suffix;
-        # omitting name would restore the registered application's name.
-        result = {'name': '\u200b\u200b',
-                  'details': self.title.ljust(2),
-                  'state': (self.artist or 'SoundCloud').ljust(2)}
+        # Discord's hover card reserves a line for name. The full listening
+        # card uses details for the song and state for the artist.
+        result = {'name': 'SoundCloud', 'details': self.title.ljust(2)}
+        if self.artist:
+            result['state'] = self.artist.ljust(2)
         if self.artwork:
             # Listening cards can show the artwork caption as an album line.
             # The song already has its own details line; do not repeat it there.
