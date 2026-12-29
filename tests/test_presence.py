@@ -183,6 +183,49 @@ class Tests(unittest.TestCase):
         self.assertEqual(activity['details'], 'X ')
         self.assertNotIn('state', activity)
 
+    def test_discord_ipc_frame_for_hover_and_clear(self):
+        import asyncio
+        import json
+        import struct
+        from unittest.mock import Mock
+        from pypresence import Presence
+        from pypresence.types import ActivityType
+
+        class LocalPresence(Presence):
+            # Use the real library's update, send_data and clear. Nothing
+            # connects to the desktop client or broadcasts a user's status.
+            def __init__(self):
+                self.loop = asyncio.new_event_loop()
+                self.sock_writer = Mock()
+                self.client_id = '0'
+
+            def connect(self):
+                pass
+
+            async def read_output(self):
+                return {}
+
+        rpc = LocalPresence()
+        self.addCleanup(rpc.loop.close)
+        controller = PresenceController(lambda: rpc, activity_type=ActivityType.LISTENING)
+        controller.tick(Track('OG Buda - Икс', 'Русская Рэп-Сцена'))
+        controller.close()
+        frames = []
+        for call in rpc.sock_writer.write.call_args_list:
+            frame = call.args[0]
+            op, length = struct.unpack('<II', frame[:8])
+            self.assertEqual(length, len(frame) - 8)
+            if op == 1:
+                cmd = json.loads(frame[8:])
+                self.assertEqual(cmd['cmd'], 'SET_ACTIVITY')
+                frames.append(cmd['args'].get('activity'))
+        self.assertEqual(len(frames), 3)
+        self.assertIsNone(frames[0])
+        self.assertIsNone(frames[2])
+        self.assertEqual(frames[1]['type'], 2)
+        self.assertEqual([frames[1][field] for field in ('name', 'details', 'state')],
+                         ['SoundCloud', 'OG Buda - Икс', 'Русская Рэп-Сцена'])
+
 
 if __name__ == '__main__':
     unittest.main()

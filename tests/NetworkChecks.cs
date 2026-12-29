@@ -1,4 +1,5 @@
-// Local-only regression checks. No UAC prompt, driver, DNS or external sockets.
+// Local regression checks. The optional VM check loads a driver with
+// interception disabled. No UAC prompt, DNS or external sockets.
 using System;
 using System.IO;
 using System.Linq;
@@ -28,10 +29,16 @@ namespace SoundCloudDirect
             }
         }
 
-        static void Main()
+        static void Main(string[] args)
         {
+            if (args.Length > 0)
+            {
+                Environment.Exit(args[0] == "--filter" ? Filter.Guard(args) : 3);
+                return;
+            }
             Bundle.Verify();
             Filter.CheckNativeArguments();
+            Filter.CheckFilterLifecycle();
             Check(Bundle.Network.Length == 7 && !Bundle.Network.Contains(Bundle.Player), "Unexpected elevated file");
             string notices = Bundle.ReadNotices();
             Check(notices.Contains("Cygwin") && notices.Contains("WinDivert") && notices.Contains("Flowseal"), "Missing notices");

@@ -73,6 +73,12 @@ namespace SoundCloudDirect
                 if (owner.HasExited || done.WaitOne(0)) return 12;
                 if (Running()) return 13;
                 string rules = Arguments(Path.GetFileName(Assembly.GetExecutingAssembly().Location));
+#if CHECK_BUNDLE
+                // The test executable never intercepts traffic. A bounded
+                // timer keeps winws2 alive long enough to test the real lease.
+                rules = "--intercept=0 " + rules +
+                    " \"--lua-init=timer_set('SC_CHECK',function() end,15000,true)\"";
+#endif
                 using (var payload = new Bundle.Session(true))
                 using (var job = new FilterJob())
                 using (var worker = Process.Start(StartInfo(payload.Folder, rules)))
@@ -142,6 +148,20 @@ namespace SoundCloudDirect
             Console.Error.WriteLine("Only the verified driver is still loaded. Its removal is scheduled at reboot.");
         }
 
+        internal static void CheckFilterLifecycle()
+        {
+            if (!IsAdmin || Environment.GetEnvironmentVariable("SC_TEST_DRIVER") != "1") return;
+            if (Running()) throw new InvalidOperationException("Requires a clean test VM");
+            using (var test = new Lease())
+            {
+                if (!test.Owned || !test.Alive || !Running())
+                    throw new InvalidOperationException("No owned filter after ready signal");
+                Console.Error.WriteLine("SC_FILTER_READY");
+            }
+            if (Running()) throw new InvalidOperationException("Owned filter still running after Close");
+            Console.Error.WriteLine("SC_FILTER_CLOSED");
+        }
+
         static void NativeCheck(string folder, string arguments, bool requireLua)
         {
             var start = StartInfo(folder, arguments);
@@ -185,7 +205,12 @@ namespace SoundCloudDirect
                     {
                         var args = "--filter " + parent.Id + " " + parent.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) + " " + token;
                         helper = Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, args) {
+#if CHECK_BUNDLE
+                            // The integration test runs on an already elevated VM.
+                            UseShellExecute = false, CreateNoWindow = true,
+#else
                             UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
+#endif
                             WorkingDirectory = Environment.SystemDirectory
                         });
                         for (int i = 0; i < 100; i++)
