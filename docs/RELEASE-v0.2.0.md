@@ -17,8 +17,12 @@
 - Добавлены повторные запросы и докачка оборванных фрагментов аудио. Результат зависит от сети и доступности записи.
 - Вход в SoundCloud и настройки AdBlock сохраняются при обновлении с v0.1.9.
 
+### Что проверено
+
+На Windows 11 через Ethernet сайт определил регион RU. Тестовая запись дошла до 63-й секунды, после перемотки с 85-й доиграла до 115-й. На этом компьютере уже работал zapret, а VPN оставался включён для других программ. Запуск и остановку встроенного фильтра проверили отдельно на чистой Windows с отключённым перехватом. [Подробный отчёт и ограничения](https://github.com/1WTPT/soundcloud-rpc/blob/v0.2.0/VERIFICATION.md).
+
 **Важно.** В режиме «Без VPN» SoundCloud видит IP провайдера, DNS-запросы для этих доменов обрабатывает Google DNS. Запрос прав нужен для WinDivert. Сам плеер работает без повышения прав. Встроенный фильтр не подключает Discord и не меняет настройки сети Windows.
 
 EXE не подписан сертификатом издателя. Требуются WebView2 Runtime и .NET Framework 4.8. В **SHA256SUMS.txt** находятся контрольные суммы, в **Network-Sources.zip** — исходники сетевых зависимостей и лицензии. Эти файлы для запуска не нужны.
 
-[Как работает подключение](https://github.com/1WTPT/soundcloud-rpc/blob/v0.2.0/docs/NETWORK.md) · [Проверки и ограничения](https://github.com/1WTPT/soundcloud-rpc/blob/v0.2.0/VERIFICATION.md) · [Предыдущая версия](https://github.com/1WTPT/soundcloud-rpc/releases/tag/v0.1.9)
+[Как работает подключение](https://github.com/1WTPT/soundcloud-rpc/blob/v0.2.0/docs/NETWORK.md) · [Предыдущая версия](https://github.com/1WTPT/soundcloud-rpc/releases/tag/v0.1.9)
